@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { validateEnv } from './config/env.validation';
 import { dataSourceOptions } from './config/typeorm.config';
+import { TransfersModule } from './transfers/transfers.module';
 
 @Module({
   imports: [
@@ -12,6 +13,7 @@ import { dataSourceOptions } from './config/typeorm.config';
       validate: validateEnv,
     }),
     TypeOrmModule.forRoot(dataSourceOptions),
+    TransfersModule,
   ],
 })
 export class AppModule {}
