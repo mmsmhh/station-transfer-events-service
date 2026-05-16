@@ -1,0 +1,191 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/transfers": {
+      "post": {
+        "description": "Idempotent by event_id. Concurrent requests with overlapping event_ids will not double-insert. Returns counts of new vs duplicate events.",
+        "operationId": "TransfersController_ingest",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestEventsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Batch processed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (missing/invalid fields or batch too large)."
+          }
+        },
+        "summary": "Ingest a batch of transfer events",
+        "tags": [
+          "transfers"
+        ]
+      }
+    },
+    "/stations/{station_id}/summary": {
+      "get": {
+        "description": "Returns events_count across all statuses and total_approved_amount summing only \"approved\" events. Stations with no recorded events return zeros with HTTP 200 (never 404).",
+        "operationId": "StationsController_getSummary",
+        "parameters": [
+          {
+            "name": "station_id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "S1",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Summary for the station.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StationSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get reconciliation summary for a station",
+        "tags": [
+          "stations"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Station Transfer Events Service",
+    "description": "Ingest station transfer events with idempotency and concurrency safety; expose reconciliation summaries per station.",
+    "version": "0.1.0",
+    "contact": {}
+  },
+  "tags": [
+    {
+      "name": "transfers",
+      "description": ""
+    },
+    {
+      "name": "stations",
+      "description": ""
+    }
+  ],
+  "servers": [],
+  "components": {
+    "schemas": {
+      "CreateTransferEventDto": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "example": "evt_001",
+            "maxLength": 255
+          },
+          "station_id": {
+            "type": "string",
+            "example": "S1",
+            "maxLength": 255
+          },
+          "amount": {
+            "type": "number",
+            "example": 100.5,
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "example": "approved",
+            "description": "Free-form. Only \"approved\" counts toward total_approved_amount.",
+            "maxLength": 255
+          },
+          "created_at": {
+            "type": "string",
+            "example": "2026-02-19T10:00:00Z",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "event_id",
+          "station_id",
+          "amount",
+          "status",
+          "created_at"
+        ]
+      },
+      "IngestEventsDto": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "description": "Batch of transfer events. Max 1000 per request.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateTransferEventDto"
+            }
+          }
+        },
+        "required": [
+          "events"
+        ]
+      },
+      "IngestResultDto": {
+        "type": "object",
+        "properties": {
+          "inserted": {
+            "type": "number",
+            "example": 7,
+            "description": "Number of new rows written."
+          },
+          "duplicates": {
+            "type": "number",
+            "example": 3,
+            "description": "Events skipped because their event_id already existed (or appeared twice in the batch)."
+          }
+        },
+        "required": [
+          "inserted",
+          "duplicates"
+        ]
+      },
+      "StationSummaryDto": {
+        "type": "object",
+        "properties": {
+          "station_id": {
+            "type": "string",
+            "example": "S1"
+          },
+          "total_approved_amount": {
+            "type": "number",
+            "example": 450.25,
+            "description": "Sum of amount across rows where status = \"approved\". 0 if station has no approved events."
+          },
+          "events_count": {
+            "type": "number",
+            "example": 12,
+            "description": "Count of all stored events for this station across all statuses."
+          }
+        },
+        "required": [
+          "station_id",
+          "total_approved_amount",
+          "events_count"
+        ]
+      }
+    }
+  }
+}

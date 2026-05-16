@@ -1,13 +1,13 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
+import { StationsController } from './controllers/stations.controller';
+import { TransfersController } from './controllers/transfers.controller';
 import { TransferEventEntity } from './entities/transfer-event.entity';
-import { StationsController } from './stations.controller';
-import { StationsService } from './stations.service';
+import { StationsService } from './services/stations.service';
+import { TransfersService } from './services/transfers.service';
 import { PostgresTransferEventStore } from './store/postgres-transfer-event.store';
 import { TRANSFER_EVENT_STORE } from './store/transfer-event.store';
-import { TransfersController } from './transfers.controller';
-import { TransfersService } from './transfers.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([TransferEventEntity])],

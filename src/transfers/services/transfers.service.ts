@@ -1,12 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
-import { IngestEventsDto } from './dto/ingest-events.dto';
-import { IngestResultDto } from './dto/ingest-result.dto';
+import { IngestEventsDto } from '../dto/ingest-events.dto';
+import { IngestResultDto } from '../dto/ingest-result.dto';
 import {
   TRANSFER_EVENT_STORE,
   TransferEventInput,
   TransferEventStore,
-} from './store/transfer-event.store';
+} from '../store/transfer-event.store';
 
 @Injectable()
 export class TransfersService {
