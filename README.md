@@ -7,7 +7,7 @@ Two endpoints carry the contract:
 - `POST /transfers` — accept a batch of events; safe to retry, safe to send concurrently
 - `GET /stations/{station_id}/summary` — return `events_count` and `total_approved_amount` for a station
 
-Built around a Postgres `INSERT … ON CONFLICT DO NOTHING RETURNING event_id` so idempotency and concurrency-safety are enforced by the database, not by application locks.
+A `TransferEventStore` interface defines an atomic, idempotent batch-insert contract. The shipped Postgres adapter implements that contract via `INSERT … ON CONFLICT DO NOTHING RETURNING event_id` — row-level locks on the unique PK index serialize concurrent inserts of the same key. A different adapter (in-memory, Redis, SQLite) would implement the same contract with its own primitive (Mutex + Map, `SETNX`, `INSERT OR IGNORE`, etc.), and the service code would not change.
 
 ---
 
@@ -185,7 +185,11 @@ Live Swagger UI and the raw OpenAPI spec.
 
 ### Idempotency strategy
 
-The whole idempotency story is a single Postgres statement:
+**Contract (the interface):** `TransferEventStore.insertBatch(events)` is required to be atomically idempotent — concurrent calls with overlapping `event_id`s must not double-insert, and the method must return only the IDs that were actually written. The service code depends on this contract only; it does not assume any specific backend.
+
+**Within the service**, before hitting the store, duplicate `event_id`s in the same batch are deduped in-memory (`Map`, first-wins) so we don't waste backend round-trips on intra-batch repeats. `inserted` = the count of IDs the store reported back. `duplicates` = original batch size − `inserted` (covers both pre-existing rows and intra-batch repeats — one clean number).
+
+**Postgres adapter implementation:** the shipped `PostgresTransferEventStore` implements that contract with a single statement:
 
 ```sql
 INSERT INTO transfer_events (event_id, station_id, amount, status, created_at)
@@ -197,19 +201,22 @@ RETURNING event_id;
 - `event_id` is the **primary key** — the unique B-tree index that backs it is what detects duplicates
 - `ON CONFLICT DO NOTHING` makes the insert silent for already-present rows
 - `RETURNING event_id` reports exactly which rows were actually written
-- Within a single batch, duplicate `event_id`s are deduped **in-memory first** (Map, first-wins) so we don't waste row-locks on intra-batch dupes
 
-`inserted` = `RETURNING` row count. `duplicates` = original batch size − `inserted` (covers both pre-existing rows and intra-batch repeats — one clean number).
+A different adapter would fulfill the same contract with its own primitive: an in-memory adapter would wrap a `Map` in `async-mutex`'s `Mutex.runExclusive`; a Redis adapter would use `SETNX` (or a Lua script for batch atomicity); a SQLite adapter would use `INSERT OR IGNORE` with `RETURNING`. The service code is unchanged in all cases.
 
 ### Concurrency strategy
 
-No application-level locks. No semaphores. No Redis. Concurrency-safety lives entirely in Postgres's row-level locks on the unique index:
+**Contract:** `insertBatch` must be safe under concurrent invocation — the store, not the service, is responsible for serializing contended writes.
+
+**Postgres adapter implementation:** no application-level locks. No semaphores. No Redis. Concurrency-safety lives entirely in Postgres's row-level locks on the unique index:
 
 > Two concurrent POSTs containing `event_id = "X"` race to insert. Each request opens its own connection from the pool and issues `INSERT … ON CONFLICT DO NOTHING`. Postgres acquires a row-level lock on the unique index entry for `X`. The first transaction wins (returns `X` in its `RETURNING` set); the second sees the constraint violation, `ON CONFLICT` skips the row, and `X` is absent from its `RETURNING` set. Both clients agree afterward: exactly one row exists in the table, exactly one client claims it as inserted. The other counts it as a duplicate.
 
 This serializes only on the *contended key*, not the whole table. Throughput stays high. The summary read uses `READ COMMITTED` (Postgres default), which is safe here: in-flight inserts aren't visible until committed, so we never double-count.
 
-The two concurrency tests in `test/transfers-concurrency.e2e-spec.ts` fire real parallel HTTP requests against the running app and assert the invariant (`SUM(inserted) === unique_ids_count`).
+The two concurrency tests in `test/transfers-concurrency.e2e-spec.ts` fire real parallel HTTP requests against the running app and assert the invariant (`SUM(inserted) === unique_ids_count`). Those tests verify the *behavioral contract* — any adapter that fulfills the same contract should pass the same tests.
+
+**A note on operational characteristics across adapters:** the contract is portable, but the guarantees are not equivalent across backends. Postgres gives cross-process, ACID-safe idempotency — multiple app instances behind a load balancer all targeting the same DB stay exactly-once. An in-memory adapter would only be safe within a single process; horizontal scaling would break idempotency. A Redis adapter would give cross-instance correctness with weaker durability than Postgres. Picking an adapter is a deployment-shape decision, not a code change.
 
 ### Validation strategy — fail-fast
 
@@ -338,23 +345,3 @@ Two helpers in `test/setup-app.ts` (`truncateTransferEvents`, `countTransferEven
 The store interface (`TransferEventStore`) is for production swap-ability, not test swap-ability. A truly multi-store test layer would be **unit tests** against `TransfersService` with a fake store, run in milliseconds with no DB. That's an additional test layer we did not build for this take-home.
 
 ---
-
-## Trade-offs
-
-Conscious decisions documented for the reviewer:
-
-- **Postgres dependency vs in-memory store**: chose Postgres for production realism and free idempotency via `ON CONFLICT`. Cost: one more service in compose. In-memory would have been faster to scaffold but a weaker signal.
-- **Only the Postgres adapter is shipped**: the store interface exists, but no second concrete implementation. The seam is real; the swap isn't demonstrated at runtime. An in-memory adapter could be added in ~30 lines.
-- **`numeric(18,4)` vs `float`**: chose exact decimal at the cost of the `pg` driver returning strings. Avoids float drift; conversion to `number` happens only at the response boundary.
-- **Fail-fast validation**: simpler than partial-accept and matches the spec response shape. Production may prefer partial-accept.
-- **No HTTP-level retries, rate limiting, or auth**: out of scope. Production would add an idempotency-key header, but we already have event-level idempotency, so retrying whole batches is safe.
-- **No summary cache or denormalized counters**: every summary scans station rows. Index on `station_id` makes this cheap at small scale; high read volume would benefit from a materialized view or trigger-maintained counters.
-- **Tests require Postgres running**: chose docker-compose `db` over `testcontainers-node` to keep the dependency tree slim. Trade-off: `npm test` isn't self-contained without `docker compose up -d db` first.
-- **`@nestjs/terminus` for health**: not strictly required by the task. Adds a small dep but gives a real `SELECT 1` check, integrates cleanly into docker-compose healthchecks, and signals ops awareness.
-- **OpenAPI snapshot committed**: `openapi.json` is regenerated by `make openapi` and stored in the repo so reviewers can read the spec without running the app. Drift is caught at PR time when the file changes.
-
----
-
-## License
-
-UNLICENSED (take-home exercise).
