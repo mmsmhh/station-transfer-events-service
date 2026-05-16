@@ -22,6 +22,7 @@ export async function createTestApp(): Promise<INestApplication> {
   app.useGlobalFilters(new HttpExceptionFilter());
 
   await app.init();
+  await app.listen(0);
 
   const dataSource = app.get(DataSource);
   await dataSource.runMigrations();
