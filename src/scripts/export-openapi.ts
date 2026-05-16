@@ -4,7 +4,9 @@ import { resolve } from 'path';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule } from '@nestjs/swagger';
+import { HealthCheckService, TypeOrmHealthIndicator } from '@nestjs/terminus';
 
+import { HealthController } from '../health/controllers/health.controller';
 import { buildSwaggerConfig } from '../openapi.config';
 import { StationsController } from '../transfers/controllers/stations.controller';
 import { TransfersController } from '../transfers/controllers/transfers.controller';
@@ -13,8 +15,14 @@ import { TransfersService } from '../transfers/services/transfers.service';
 import { TRANSFER_EVENT_STORE } from '../transfers/store/transfer-event.store';
 
 @Module({
-  controllers: [TransfersController, StationsController],
-  providers: [TransfersService, StationsService, { provide: TRANSFER_EVENT_STORE, useValue: null }],
+  controllers: [TransfersController, StationsController, HealthController],
+  providers: [
+    TransfersService,
+    StationsService,
+    { provide: TRANSFER_EVENT_STORE, useValue: null },
+    { provide: HealthCheckService, useValue: null },
+    { provide: TypeOrmHealthIndicator, useValue: null },
+  ],
 })
 class DocsModule {}
 
