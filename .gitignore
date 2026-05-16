@@ -1,0 +1,22 @@
+node_modules/
+dist/
+coverage/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Env files (use .env.example as template)
+.env
+.env.local
+.env.*.local
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local-only docs (not part of the deliverable)
+task.md
+PLAN.md
